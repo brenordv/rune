@@ -333,7 +333,7 @@ impl<'a> TextFlow<'a> {
 
     /// Where an empty paragraph's caret, `size` px wide, starts: its right edge (the width it
     /// wraps at) when it reads right to left, else 0.
-    fn blank_start(self, p: &Piece<'_>, size: f32) -> f32 {
+    pub(crate) fn blank_start(self, p: &Piece<'_>, size: f32) -> f32 {
         match (p.flow, self) {
             (Flow::Rtl, TextFlow::Paragraphs(pl)) => (pl.max_width.unwrap_or(pl.width) - size).max(0.0),
             _ => 0.0,

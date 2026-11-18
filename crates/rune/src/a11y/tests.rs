@@ -286,6 +286,69 @@ fn text_fields_expose_lines_caret_and_selection() {
     assert_eq!(rt.state.edit.range(), (11, 11));
 }
 
+/// A field holding `text` with its caret at `caret`, laid out.
+fn field_with(text: &str, caret: usize) -> Runtime<Field> {
+    let mut edit = TextEdit::new(text);
+    edit.focused = true;
+    edit.set_selection(caret, caret);
+    let mut rt = Runtime::new(Field { edit }, field, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+/// The field's text runs, top to bottom: (id, value, character lengths, left edge).
+fn runs(rt: &Runtime<Field>) -> Vec<(accesskit::NodeId, String, Vec<u8>, f64)> {
+    rt.accessibility_tree().nodes.into_iter().filter(|(_, n)| n.role() == Role::TextRun)
+        .map(|(id, n)| (id, n.value().unwrap_or("").to_owned(), n.character_lengths().to_vec(), n.bounds().map_or(0.0, |b| b.x0)))
+        .collect()
+}
+
+#[test]
+fn blank_lines_keep_a_fields_runs_whole() {
+    for text in ["\n", "a\n\n", "a\n\nb", "\nb", "a\n\n\nb"] {
+        let rt = field_with(text, 0);
+        let runs = runs(&rt);
+        let joined: String = runs.iter().map(|(_, value, _, _)| value.as_str()).collect();
+        assert_eq!(joined, text, "the runs of {text:?} read as the field's text");
+        for (_, value, lengths, _) in &runs {
+            let sum: usize = lengths.iter().map(|&n| usize::from(n)).sum();
+            assert_eq!(value.len(), sum, "a run of {text:?} is as long as its characters: {value:?} {lengths:?}");
+        }
+    }
+}
+
+#[test]
+fn a_caret_on_a_blank_line_is_that_lines_first_character() {
+    let mut rt = field_with("a\n\nb", 2);
+    let runs = runs(&rt);
+    assert_eq!(runs[1].1, "\n");
+    let tree = rt.accessibility_tree();
+    let (note, node) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("note")).unwrap();
+    let sel = node.text_selection().expect("a caret");
+    assert_eq!((sel.focus.node, sel.focus.character_index), (runs[1].0, 0));
+    rt.state.edit.set_selection(4, 4);
+    rt.frame(0.0);
+    let at = accesskit::TextPosition { node: runs[1].0, character_index: 0 };
+    let request = ActionRequest {
+        action: Ak::SetTextSelection, target_tree: TreeId::ROOT, target_node: *note,
+        data: Some(ActionData::SetTextSelection(accesskit::TextSelection { anchor: at, focus: at })),
+    };
+    assert!(rt.a11y_action(&request));
+    rt.frame(0.0);
+    assert_eq!(rt.state.edit.range(), (2, 2));
+}
+
+#[test]
+fn a_blank_right_to_left_line_starts_at_the_right_edge() {
+    let rt = field_with("שלום\n\nעולם", 0);
+    let runs = runs(&rt);
+    let tree = rt.accessibility_tree();
+    let (_, note) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("note")).unwrap();
+    let field = note.bounds().expect("the field's bounds");
+    assert_eq!(runs[1].1, "\n");
+    assert!(runs[1].3 > (field.x0 + field.x1) / 2.0, "the blank line sits on the right: {} in {field:?}", runs[1].3);
+}
+
 #[test]
 fn secure_fields_never_expose_their_text() {
     let edit = TextEdit::new("hunter2").secure();

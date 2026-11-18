@@ -27,10 +27,13 @@ pub(crate) fn lines(layout: TextFlow<'_>, content: &str, s: f32, origin: [f32; 2
     let mut out = Vec::new();
     for p in layout.pieces() {
         let first = out.len();
-        piece_lines(p, content, s, origin, &mut out);
+        // A blank paragraph's layout shapes a stand-in space for its line's metrics: it holds no
+        // content byte, and its line is the empty one below.
+        if !p.is_blank() { piece_lines(p, content, s, origin, &mut out); }
         if p.is_whole() { continue; }
         if out.len() == first {
-            out.push(Line { range: p.start..p.start, rect: [origin[0], origin[1] + p.y / s, 0.0, p.height / s], lengths: Vec::new(), positions: Vec::new(), widths: Vec::new(), word_starts: Vec::new() });
+            let x = origin[0] + layout.blank_start(&p, 0.0) / s;
+            out.push(Line { range: p.start..p.start, rect: [x, origin[1] + p.y / s, 0.0, p.height / s], lengths: Vec::new(), positions: Vec::new(), widths: Vec::new(), word_starts: Vec::new() });
         }
         if content.as_bytes().get(p.end) == Some(&b'\n') && let Some(l) = out.last_mut() {
             l.range.end += 1;
