@@ -75,9 +75,17 @@ pub(crate) fn map_key(key: &WKey, m: ModifiersState) -> Option<KeyEvent> {
 /// chord on a key that types a non-ASCII character (Ctrl+М on a Russian layout, Ctrl+Ü on a
 /// German one) arrives as the US key in its place, `Command('v')`, as Windows' own shortcuts
 /// follow the key's Latin virtual key and macOS's switch to a Latin layout under ⌘: Ctrl+V
-/// pastes on every layout.
+/// pastes on every layout. On Windows a press types the text it produced, so a dead key's
+/// character types on the press after it ([`with_typed_text`]).
 pub(crate) fn map_key_event(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<KeyEvent> {
-    let mut ev = map_key(&event.logical_key, m).or_else(|| unidentified(event, m))?;
+    let mapped = map_key(&event.logical_key, m).or_else(|| unidentified(event, m));
+    let mapped = if cfg!(target_os = "windows") {
+        let text = event.text.as_deref().filter(|_| event.state == winit::event::ElementState::Pressed);
+        with_typed_text(&event.logical_key, mapped, text, m)
+    } else {
+        mapped
+    };
+    let mut ev = mapped?;
     if !cfg!(target_os = "macos")
         && let Key::Command(c) = ev.key
         && !c.is_ascii()
@@ -87,6 +95,23 @@ pub(crate) fn map_key_event(event: &winit::event::KeyEvent, m: ModifiersState) -
         ev.key = Key::Command(us);
     }
     Some(ev)
+}
+
+/// `mapped`, the press of `logical` with modifiers `m`, as the text it produced (`text`, winit's
+/// `KeyEvent::text`). Windows hands a dead key's character to the press after it while that
+/// press's logical key stays the key pressed: `'` then Space is Space with text `'`, `'` then
+/// `s` is `s` with text `'s`, and `'` twice is the dead key with text `''`. A press that maps to
+/// typed text, or a dead key that maps to nothing, types `text` instead. A chord (`cmd`), any
+/// other key, and text with a control character keep `mapped`.
+pub(crate) fn with_typed_text(logical: &WKey, mapped: Option<KeyEvent>, text: Option<&str>, m: ModifiersState) -> Option<KeyEvent> {
+    let Some(text) = text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) else { return mapped };
+    let mods = map_mods(m);
+    let types = !mods.cmd && match &mapped {
+        Some(ev) => matches!(&ev.key, Key::Text(t) if t.as_str() != text),
+        None => matches!(logical, WKey::Dead(_)),
+    };
+    // The replaced event wipes its text as it drops.
+    if types { Some(KeyEvent { key: Key::Text(text.to_owned()), mods }) } else { mapped }
 }
 
 fn unidentified(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<KeyEvent> {

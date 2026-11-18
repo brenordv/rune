@@ -35,6 +35,34 @@ fn dvorak_shift_command_o_reaches_the_app_with_a_field_focused() {
     assert!(rt.state.edit.text.is_empty(), "the chord did not type into the field");
 }
 
+/// What `logical` with `text` and modifiers `m` types after [`with_typed_text`].
+fn typed(logical: WKey, text: Option<&str>, m: ModifiersState) -> Option<Key> {
+    with_typed_text(&logical, map_key(&logical, m), text, m).map(|ev| ev.key.clone())
+}
+
+#[test]
+fn a_dead_keys_character_types_on_the_press_after_it() {
+    let quote = WKey::Dead(Some('\''));
+    for (logical, text, want) in [
+        (WKey::Named(NamedKey::Space), "'", "'"),
+        (WKey::Character("s".into()), "'s", "'s"),
+        (quote, "''", "''"),
+        (WKey::Character("@".into()), "´@", "´@"),
+    ] {
+        assert_eq!(typed(logical.clone(), Some(text), ModifiersState::empty()), Some(Key::Text(want.into())), "{logical:?} with {text:?}");
+    }
+}
+
+#[test]
+fn a_press_with_no_dead_key_text_keeps_its_key() {
+    let command = if cfg!(target_os = "macos") { ModifiersState::SUPER } else { ModifiersState::CONTROL };
+    assert_eq!(typed(WKey::Named(NamedKey::Space), Some("'"), command), Some(Key::Text(" ".into())), "a chord keeps its key");
+    assert_eq!(typed(WKey::Unidentified(winit::keyboard::NativeKey::Unidentified), Some("é"), ModifiersState::empty()), None, "an unnamed key types nothing");
+    assert_eq!(typed(WKey::Named(NamedKey::Process), Some("é"), ModifiersState::empty()), None, "an input method's key types nothing");
+    assert_eq!(typed(WKey::Dead(Some('\'')), Some("'\u{1b}"), ModifiersState::empty()), None, "a control character types nothing");
+    assert_eq!(typed(WKey::Named(NamedKey::Space), None, ModifiersState::empty()), Some(Key::Text(" ".into())), "no text keeps the key");
+}
+
 #[test]
 fn dvorak_paste_uses_the_logical_character_not_the_physical_period() {
     let mut rt = Runtime::new(Field::default(), field, (200.0, 40.0), Env::new(true, 1.0));
