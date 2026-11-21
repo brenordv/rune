@@ -743,6 +743,7 @@ impl TextEdit {
             self.anchor = a + ins_len;
             self.focus = self.anchor;
             self.cancel_composition();
+            self.mark_edited();
             return;
         }
         let line_a = self.line_of_byte(a);
@@ -935,3 +936,7 @@ fn count_newlines(s: &[u8]) -> usize {
 #[cfg(test)]
 #[path = "edit/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "edit/pristine_tests.rs"]
+mod pristine_tests;
