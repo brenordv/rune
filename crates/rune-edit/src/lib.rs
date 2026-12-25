@@ -807,4 +807,6 @@ mod max_len_tests;
 #[cfg(test)]
 mod pill_copy_tests;
 #[cfg(test)]
+mod pristine_tests;
+#[cfg(test)]
 mod tests;
